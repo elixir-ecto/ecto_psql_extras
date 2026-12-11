@@ -174,6 +174,28 @@ defmodule EctoPSQLExtrasTest do
                "ECTO_PSQL_EXTRAS: All queries longer than the threshold by descending duration"
     end
 
+    test "vacuum_stats formats row counts of ten billion and more" do
+      TestRepo.transaction(fn ->
+        TestRepo.query!("CREATE TABLE vacuum_stats_large_table (id integer)", [], log: false)
+
+        TestRepo.query!(
+          "UPDATE pg_class SET reltuples = 10000000000 WHERE relname = 'vacuum_stats_large_table'",
+          [],
+          log: false
+        )
+
+        %{rows: rows} = EctoPSQLExtras.vacuum_stats(TestRepo, format: :raw)
+
+        [_schema, _table, _last_vacuum, _last_autovacuum, rowcount, _, threshold, _] =
+          Enum.find(rows, &match?([_, "vacuum_stats_large_table" | _], &1))
+
+        assert rowcount == "10,000,000,000"
+        assert threshold =~ ~r/^[0-9]{1,3}(,[0-9]{3})+$/
+
+        TestRepo.rollback(:done)
+      end)
+    end
+
     test "run queries by method" do
       for query <-
             Enum.reduce(queries(TestRepo) |> Map.to_list(), [], fn el, acc ->
